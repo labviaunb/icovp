@@ -1,0 +1,129 @@
+! ======================================================================
+! export_pinn_nodes_loop.mac
+! Same output as export_pinn_nodes.mac, but loops over several substeps
+! of the harmonic run and writes one CSV per substep, without re-solving.
+!
+! Output files (in the solver working directory):
+!   pinn_nodes_k10.csv, pinn_nodes_k14.csv, ...   (k = substep number)
+!   line 1 : the frequency actually loaded [Hz]
+!   lines  : node, x, y, z, p_re, p_im, ux_re, ux_im, uy_re, uy_im,
+!            uz_re, uz_im, sel     (solver units: MKS m, Pa, m; NMM mm, MPa, mm)
+!   sel = 1 for an existing node; rows with sel <= 0 are ignored in Python.
+!
+! Substep k is at f_k = fmin + k*(fmax - fmin)/n for HARFRQ,fmin,fmax / NSUB,n.
+! For HARFRQ,1,50 / NSUB,51: k = 10 -> 10.608 Hz, 14 -> 14.451 Hz,
+!   33 -> 32.706 Hz, 43 -> 42.314 Hz, 51 -> 50.0 Hz.
+!
+! How to run (pick one):
+!  (a) Workbench: Solution > Insert > Commands. Paste this file and Solve
+!      If the solve is already done, set Invalidate Solution = No on the
+!      Commands object and use Solution > Evaluate All Results.
+!  (b) Mechanical APDL on the existing result (no re-solve), in the folder
+!      with file.rst:
+!        /POST1
+!        FILE,file,rst
+!        /INPUT,export_pinn_nodes_loop,mac
+!
+! Edit only the block "USER INPUT" below.
+! Each file is about 270 MB for the 1 mm mesh: ALL_K = 1 writes all
+! substeps (51 files, about 14 GB).
+! ======================================================================
+/POST1
+
+! ----------------------------- USER INPUT -----------------------------
+ALL_K = 0              ! 1 = every substep 1..last; 0 = only the list below
+NK    = 5              ! number of substeps in the list
+*DEL,_KLIST,,NOPR
+*DIM,_KLIST,ARRAY,NK
+_KLIST(1) = 10,14,33,43,51
+! ----------------------------------------------------------------------
+
+! Load the first set so the mesh exists (FILE,file,rst without .db),
+! then size the node arrays once.
+SET,FIRST
+ALLSEL,ALL
+*GET,_NMAX,NODE,0,NUM,MAX
+*GET,_NCNT,NODE,0,COUNT
+/COM, nodes in the model: %_NCNT% (max node number %_NMAX%)
+*IF,_NCNT,LT,100,THEN
+  /COM, ERROR: no mesh loaded. Run RESUME,file,db before this macro.
+  /EOF
+*ENDIF
+
+! Last substep of load step 1, used when ALL_K = 1
+SET,LAST
+*GET,_KLAST,ACTIVE,0,SET,SBST
+*IF,ALL_K,EQ,1,THEN
+  _NLOOP = _KLAST
+*ELSE
+  _NLOOP = NK
+*ENDIF
+
+*DEL,_NID,,NOPR
+*DEL,_SEL,,NOPR
+*DEL,_X,,NOPR
+*DEL,_Y,,NOPR
+*DEL,_Z,,NOPR
+*DEL,_PR,,NOPR
+*DEL,_PI,,NOPR
+*DEL,_UXR,,NOPR
+*DEL,_UXI,,NOPR
+*DEL,_UYR,,NOPR
+*DEL,_UYI,,NOPR
+*DEL,_UZR,,NOPR
+*DEL,_UZI,,NOPR
+
+*DIM,_NID,ARRAY,_NMAX
+*DIM,_SEL,ARRAY,_NMAX
+*DIM,_X,ARRAY,_NMAX
+*DIM,_Y,ARRAY,_NMAX
+*DIM,_Z,ARRAY,_NMAX
+*DIM,_PR,ARRAY,_NMAX
+*DIM,_PI,ARRAY,_NMAX
+*DIM,_UXR,ARRAY,_NMAX
+*DIM,_UXI,ARRAY,_NMAX
+*DIM,_UYR,ARRAY,_NMAX
+*DIM,_UYI,ARRAY,_NMAX
+*DIM,_UZR,ARRAY,_NMAX
+*DIM,_UZI,ARRAY,_NMAX
+
+*VFILL,_NID(1),RAMP,1,1
+*VGET,_SEL(1),NODE,1,NSEL
+*VGET,_X(1),NODE,1,LOC,X
+*VGET,_Y(1),NODE,1,LOC,Y
+*VGET,_Z(1),NODE,1,LOC,Z
+
+*DO,_I,1,_NLOOP
+  *IF,ALL_K,EQ,1,THEN
+    _K = _I
+  *ELSE
+    _K = _KLIST(_I)
+  *ENDIF
+  *IF,_K,GT,_KLAST,THEN
+    /COM, WARNING: substep %_K% does not exist (last is %_KLAST%), skipped
+    *CYCLE
+  *ENDIF
+
+  ! ---- real part (KIMG = 0) ----
+  SET,1,_K,,0
+  *GET,_FLOAD,ACTIVE,0,SET,TIME
+  *VGET,_PR(1),NODE,1,PRES
+  *VGET,_UXR(1),NODE,1,U,X
+  *VGET,_UYR(1),NODE,1,U,Y
+  *VGET,_UZR(1),NODE,1,U,Z
+
+  ! ---- imaginary part (KIMG = 1), same substep ----
+  SET,1,_K,,1
+  *VGET,_PI(1),NODE,1,PRES
+  *VGET,_UXI(1),NODE,1,U,X
+  *VGET,_UYI(1),NODE,1,U,Y
+  *VGET,_UZI(1),NODE,1,U,Z
+
+  *CFOPEN,pinn_nodes_k%_K%,csv
+  *VWRITE,_FLOAD
+(F16.8)
+  *VWRITE,_NID(1),_X(1),_Y(1),_Z(1),_PR(1),_PI(1),_UXR(1),_UXI(1),_UYR(1),_UYI(1),_UZR(1),_UZI(1),_SEL(1)
+(F10.0,12(',',E18.10))
+  *CFCLOS
+  /COM, pinn_nodes_k%_K%.csv written, substep %_K%, frequency %_FLOAD% Hz
+*ENDDO

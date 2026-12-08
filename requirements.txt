@@ -1,0 +1,6 @@
+deepxde>=1.15
+torch>=2.2
+numpy
+scipy
+matplotlib
+pandas

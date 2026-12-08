@@ -1,0 +1,11 @@
+# outputs of the runs and large data
+runs/
+sweep_*/
+refs/
+ansys_data/
+*.pt
+*.npz
+*.csv
+.ipynb_checkpoints/
+__pycache__/
+.DS_Store
